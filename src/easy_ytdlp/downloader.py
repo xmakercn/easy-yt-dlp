@@ -1,10 +1,17 @@
+import os
+import signal
 import sys
 import subprocess
 from pathlib import Path
 from .platform_utils import find_executable, get_tool_dir
-from .config import get_conf_path, read_output_path, read_proxy
+from .config import get_base_conf_path, get_conf_path, read_output_path, read_proxy
 
 _KEEP_AUDIO_ARGS = ["--extract-audio", "--keep-video", "--audio-format", "m4a"]
+_PROGRESS_TEMPLATE = (
+    "download:__EASY_PROG__|%(progress._percent_str)s|"
+    "%(progress._speed_str)s|%(progress._eta_str)s|%(info.title)s"
+)
+_POSTPROCESS_TEMPLATE = "postprocess:__EASY_POST__|%(progress.status)s|%(info.title)s"
 
 
 def get_ytdlp_cmd() -> str:
@@ -14,14 +21,144 @@ def get_ytdlp_cmd() -> str:
     return cmd
 
 
-def _run(url: str, extra: list[str] = [], keep_audio: bool = False) -> None:
-    # Load base config + profile config (profile overrides base)
-    from .config import get_base_conf_path
+def _base_ytdlp_args(profile_id: str | None = None) -> list[str]:
+    """Build base yt-dlp command loading base config and active/target profile config."""
     base_conf = str(get_base_conf_path())
-    profile_conf = str(get_conf_path())
-    
-    cmd = [get_ytdlp_cmd(), "--config-locations", base_conf, "--config-locations", profile_conf, "--js-runtimes", "node"]
-    cmd += extra
+    profile_conf = str(get_conf_path(profile_id))
+    return [
+        get_ytdlp_cmd(),
+        "--config-locations", base_conf,
+        "--config-locations", profile_conf,
+        "--js-runtimes", "node",
+    ]
+
+
+def _normalize_output_root(output_root: str | None) -> str:
+    raw = read_output_path() if output_root is None else output_root
+    return raw.replace("\\", "/").rstrip("/")
+
+
+def _playlist_download_args(output_root: str | None = None) -> list[str]:
+    """播放列表下载共用：在下载目录下自动新建一个以播放列表标题命名的
+    子文件夹，本次下载的所有文件都放入该文件夹（重复下载同一列表时自动复用已有文件夹）。
+    实现方式：仅在本条命令上通过命令行参数临时覆盖 --output，
+    不影响其他 URL 的下载，也不写入任何配置文件。
+    若无法从配置解析出下载根目录，则回退为默认输出（不建子文件夹）。"""
+    args = ["--yes-playlist"]
+    root = _normalize_output_root(output_root)
+    if root:
+        args += ["--output", f"{root}/%(playlist_title)s/%(title)s.%(ext)s"]
+    return args
+
+
+def build_download_cmd(
+    url: str,
+    kind: str,
+    keep_audio: bool = False,
+    start: int | None = None,
+    end: int | None = None,
+    items: str | None = None,
+    profile_id: str | None = None,
+    output_root: str | None = None,
+) -> list[str]:
+    """Build a non-interactive yt-dlp download command with structured progress output."""
+    kind_val = str(getattr(kind, "value", kind))
+    cmd = _base_ytdlp_args(profile_id)
+    cmd += [
+        "--newline",
+        "--progress",
+        "--progress-delta", "0.5",
+        "--color", "never",
+        "--progress-template", _PROGRESS_TEMPLATE,
+        "--progress-template", _POSTPROCESS_TEMPLATE,
+    ]
+    if kind_val == "single":
+        root = _normalize_output_root(output_root)
+        if root:
+            cmd += ["--output", f"{root}/%(title)s.%(ext)s"]
+    else:
+        cmd += _playlist_download_args(output_root)
+        if kind_val == "playlist_range" and start is not None and end is not None:
+            cmd += ["--playlist-items", f"{start}:{end}"]
+        elif kind_val == "playlist_items" and items:
+            cmd += ["--playlist-items", items]
+
+    if keep_audio:
+        cmd += _KEEP_AUDIO_ARGS
+    cmd += [url]
+    return cmd
+
+
+def build_prefetch_cmd(url: str, kind: str, profile_id: str | None = None) -> list[str]:
+    """Build a metadata-only yt-dlp command to recognize task title before downloading."""
+    kind_val = str(getattr(kind, "value", kind))
+    cmd = _base_ytdlp_args(profile_id)
+    cmd += ["--skip-download", "--no-warnings", "--color", "never"]
+    if kind_val == "single":
+        cmd += ["--no-playlist", "-O", "%(title)s", url]
+    else:
+        cmd += [
+            "--yes-playlist",
+            "--flat-playlist",
+            "--playlist-items", "1",
+            "-O", "%(playlist_title,title)s",
+            url,
+        ]
+    return cmd
+
+
+def popen_utf8(cmd: list[str]) -> subprocess.Popen:
+    """Spawn a subprocess with UTF-8 pipes and its own process group/session."""
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
+    kwargs: dict = {
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.STDOUT,
+        "stdin": subprocess.DEVNULL,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+        "bufsize": 1,
+        "env": env,
+    }
+    if sys.platform == "win32":
+        kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+    else:
+        kwargs["start_new_session"] = True
+    return subprocess.Popen(cmd, **kwargs)
+
+
+def terminate_process_tree(proc: subprocess.Popen | None) -> None:
+    """Terminate a subprocess and all of its children safely across platforms."""
+    if proc is None or proc.poll() is not None:
+        return
+    if sys.platform == "win32":
+        subprocess.run(
+            ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        if proc.poll() is None:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+        return
+    try:
+        pgid = os.getpgid(proc.pid)
+        os.killpg(pgid, signal.SIGTERM)
+        try:
+            proc.wait(timeout=0.5)
+        except subprocess.TimeoutExpired:
+            os.killpg(pgid, signal.SIGKILL)
+    except (ProcessLookupError, OSError):
+        pass
+
+
+def _run(url: str, extra: list[str] | None = None, keep_audio: bool = False) -> None:
+    cmd = _base_ytdlp_args()
+    if extra:
+        cmd += extra
     if keep_audio:
         cmd += _KEEP_AUDIO_ARGS
     cmd += [url]
@@ -30,19 +167,6 @@ def _run(url: str, extra: list[str] = [], keep_audio: bool = False) -> None:
 
 def download_single(url: str, keep_audio: bool = False) -> None:
     _run(url, keep_audio=keep_audio)
-
-
-def _playlist_download_args() -> list[str]:
-    """播放列表下载（菜单 2-4）共用：在下载目录下自动新建一个以播放列表标题命名的
-    子文件夹，本次下载的所有文件都放入该文件夹（重复下载同一列表时自动复用已有文件夹）。
-    实现方式：仅在本条命令上通过命令行参数临时覆盖 --output，
-    不影响其他 URL 的下载，也不写入任何配置文件。
-    若无法从配置解析出下载根目录，则回退为默认输出（不建子文件夹）。"""
-    args = ["--yes-playlist"]
-    root = read_output_path().replace("\\", "/").rstrip("/")
-    if root:
-        args += ["--output", f"{root}/%(playlist_title)s/%(title)s.%(ext)s"]
-    return args
 
 
 def download_playlist(url: str, keep_audio: bool = False) -> None:

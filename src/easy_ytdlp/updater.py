@@ -20,7 +20,11 @@ MODULE_FILES = [
     "i18n_en_US.py",
     "i18n_zh_CN.py",
     "menu.py",
+    "menu_views.py",
     "platform_utils.py",
+    "queue_manager.py",
+    "queue_models.py",
+    "queue_runner.py",
     "updater.py",
 ]
 
