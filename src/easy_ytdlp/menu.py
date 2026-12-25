@@ -5,11 +5,14 @@ import sys
 from .config import get_active_profile_id, read_output_path, update_output_path
 from .downloader import get_ytdlp_cmd, update_ytdlp
 from .i18n import t
+from .live_display import print_tracked_lines, prompt_with_live_updates
 from .menu_views import (
     input_directory,
     input_playlist_items,
     input_playlist_range,
     input_url,
+    make_header_live_rows,
+    make_queue_live_rows,
     render_queue_table,
     show_main_header,
     show_sub_header,
@@ -34,15 +37,17 @@ def _confirm_yes(prompt: str) -> bool:
     return ans in ("y", "yes")
 
 
-def _show_main_menu() -> None:
-    print(t("menu_main_prompt"))
-    for num, key in (
-        ("1", "menu_main_1"),
-        ("2", "menu_main_2"),
-        ("3", "menu_main_3"),
-        ("4", "menu_main_4"),
-    ):
-        print(f"[{num}] {t(key)}")
+def _show_main_menu(start_row: int) -> int:
+    lines = [t("menu_main_prompt")] + [
+        f"[{num}] {t(key)}"
+        for num, key in (
+            ("1", "menu_main_1"),
+            ("2", "menu_main_2"),
+            ("3", "menu_main_3"),
+            ("4", "menu_main_4"),
+        )
+    ]
+    return print_tracked_lines(lines, start_row)
 
 
 def _enqueue_from_choice(
@@ -92,17 +97,24 @@ def _enqueue_from_choice(
 def _run_download_menu(queue_manager: DownloadQueueManager, state: dict) -> None:
     notice: tuple[str, str] | None = None
     while True:
-        show_sub_header(t("download_menu_title"), queue_manager.get_summary(), notice)
+        layout = show_sub_header(t("download_menu_title"), queue_manager.get_summary(), notice)
         notice = None
-        for num, key in (
-            ("1", "menu_1"),
-            ("2", "menu_2"),
-            ("3", "menu_3"),
-            ("4", "menu_4"),
-            ("0", "menu_back"),
-        ):
-            print(f"[{num}] {t(key)}")
-        choice = input(f"\n{t('input_sub_choice_refresh', max_opt='4')}: ").strip()
+        lines = [
+            f"[{num}] {t(key)}"
+            for num, key in (
+                ("1", "menu_1"),
+                ("2", "menu_2"),
+                ("3", "menu_3"),
+                ("4", "menu_4"),
+                ("0", "menu_back"),
+            )
+        ]
+        end_row = print_tracked_lines(lines, layout["end_row"])
+        choice = prompt_with_live_updates(
+            f"\n{t('input_sub_choice', max_opt='4')}: ",
+            make_header_live_rows(queue_manager.get_summary, layout, colorize_summary=False),
+            end_row + 1,
+        ).strip()
         if choice == "":
             continue
         if choice == "0":
@@ -135,15 +147,22 @@ def _run_settings_menu(queue_manager: DownloadQueueManager, state: dict) -> None
         audio_tag = (
             colored(f"[{t('on')}]", "cyan") if state["keep_audio"] else f"[{t('off')}]"
         )
-        show_sub_header(t("settings_menu_title"), queue_manager.get_summary(), notice)
+        layout = show_sub_header(t("settings_menu_title"), queue_manager.get_summary(), notice)
         notice = None
-        print(f"[1] {t('settings_1', audio_tag=audio_tag)}")
-        print(f"[2] {t('settings_2')}")
-        print(f"[3] {t('settings_3')}")
-        print(f"[4] {t('settings_4')}")
-        print(f"[5] {t('settings_5')}")
-        print(f"[0] {t('menu_back')}")
-        choice = input(f"\n{t('input_sub_choice_refresh', max_opt='5')}: ").strip()
+        lines = [
+            f"[1] {t('settings_1', audio_tag=audio_tag)}",
+            f"[2] {t('settings_2')}",
+            f"[3] {t('settings_3')}",
+            f"[4] {t('settings_4')}",
+            f"[5] {t('settings_5')}",
+            f"[0] {t('menu_back')}",
+        ]
+        end_row = print_tracked_lines(lines, layout["end_row"])
+        choice = prompt_with_live_updates(
+            f"\n{t('input_sub_choice', max_opt='5')}: ",
+            make_header_live_rows(queue_manager.get_summary, layout, colorize_summary=False),
+            end_row + 1,
+        ).strip()
         if choice == "":
             continue
         if choice == "0":
@@ -276,21 +295,29 @@ def _run_queue_menu(queue_manager: DownloadQueueManager) -> None:
         "5": _handle_delete,
     }
     while True:
-        show_sub_header(t("queue_menu_title"), queue_manager.get_summary(), notice)
+        header_layout = show_sub_header(t("queue_menu_title"), queue_manager.get_summary(), notice)
         notice = None
-        render_queue_table(queue_manager.list_tasks())
-        for num, key in (
-            ("1", "queue_opt_1"),
-            ("2", "queue_opt_2"),
-            ("3", "queue_opt_3"),
-            ("4", "queue_opt_4"),
-            ("5", "queue_opt_5"),
-            ("6", "queue_opt_6"),
-            ("0", "menu_back"),
-        ):
-            print(f"[{num}] {t(key)}")
-        choice = input(f"\n{t('input_sub_choice_refresh', max_opt='6')}: ").strip()
-        if choice in ("", "6"):
+        table_layout = render_queue_table(queue_manager.list_tasks(), start_row=header_layout["end_row"])
+        lines = [
+            f"[{num}] {t(key)}"
+            for num, key in (
+                ("1", "queue_opt_1"),
+                ("2", "queue_opt_2"),
+                ("3", "queue_opt_3"),
+                ("4", "queue_opt_4"),
+                ("5", "queue_opt_5"),
+                ("0", "menu_back"),
+            )
+        ]
+        end_row = print_tracked_lines(lines, table_layout["end_row"])
+        choice = prompt_with_live_updates(
+            f"\n{t('input_sub_choice', max_opt='5')}: ",
+            make_queue_live_rows(
+                queue_manager.get_summary, queue_manager.list_tasks, header_layout, table_layout
+            ),
+            end_row + 1,
+        ).strip()
+        if choice == "":
             continue
         if choice == "0":
             return
@@ -307,10 +334,14 @@ def run_menu(queue_manager: DownloadQueueManager | None = None) -> None:
     state = {"keep_audio": False, "ytdlp_ver": _ytdlp_version()}
     try:
         while True:
-            show_main_header(state["keep_audio"], manager.get_summary(), state["ytdlp_ver"])
-            _show_main_menu()
+            layout = show_main_header(state["keep_audio"], manager.get_summary(), state["ytdlp_ver"])
+            end_row = _show_main_menu(layout["end_row"])
             try:
-                choice = input(f"\n{t('input_main_choice')}: ").strip()
+                choice = prompt_with_live_updates(
+                    f"\n{t('input_main_choice')}: ",
+                    make_header_live_rows(manager.get_summary, layout, colorize_summary=True),
+                    end_row + 1,
+                ).strip()
                 if choice == "":
                     continue
                 if choice == "1":

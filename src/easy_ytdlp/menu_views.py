@@ -15,6 +15,12 @@ from .config import (
     set_active_profile_id,
 )
 from .i18n import t
+from .live_display import (
+    display_width,
+    get_terminal_size,
+    truncate_display,
+    visual_row_count,
+)
 from .platform_utils import colored
 from .queue_models import DownloadTask, QueueSummary, TaskKind, TaskStatus
 
@@ -86,7 +92,26 @@ def _format_summary_counts(summary: QueueSummary) -> str:
     return line
 
 
-def show_main_header(keep_audio: bool, summary: QueueSummary, ytdlp_ver: str) -> None:
+def format_summary_banner(summary: QueueSummary, cols: int, colorize: bool = True) -> str:
+    """Format single-row queue summary clamped to terminal width."""
+    max_cols = max(20, cols - 1)
+    plain = truncate_display(f"  {_format_summary_counts(summary)}", max_cols)
+    return colored(plain, "cyan") if colorize else plain
+
+
+def format_active_banner(summary: QueueSummary, cols: int) -> str:
+    """Format single-row active file progress line clamped to terminal width."""
+    max_cols = max(20, cols - 1)
+    plain = f"  {t('queue_current_file')}: {_format_active_line(summary.active_task)}"
+    return truncate_display(plain, max_cols)
+
+
+def _print_row(line: str, row: int, cols: int) -> int:
+    print(line)
+    return row + visual_row_count(line, cols)
+
+
+def show_main_header(keep_audio: bool, summary: QueueSummary, ytdlp_ver: str) -> dict:
     pid = get_active_profile_id()
     meta = read_meta()
     name = meta.get("name", pid)
@@ -94,42 +119,52 @@ def show_main_header(keep_audio: bool, summary: QueueSummary, ytdlp_ver: str) ->
     output_path = read_output_path()
     proxy = read_proxy()
     browser = read_browser()
+    cols, _ = get_terminal_size()
 
     clear_screen()
-    print(t("app_description"))
-    print("-" * 68)
-    print(f"Easy yt-dlp: v{__version__}    yt-dlp: v{ytdlp_ver}")
-    print(colored(f"  ◆ {t('current_profile')}: {name}", "cyan"))
+    row = 1
+    row = _print_row(t("app_description"), row, cols)
+    row = _print_row("-" * 68, row, cols)
+    row = _print_row(f"Easy yt-dlp: v{__version__}    yt-dlp: v{ytdlp_ver}", row, cols)
+    row = _print_row(colored(f"  ◆ {t('current_profile')}: {name}", "cyan"), row, cols)
     if desc:
-        print(f"    {desc}")
-    print("-" * 68)
-    print(f"  • {t('config_output_path')}: {colored(output_path or 'N/A', 'yellow')}")
-    print(f"  • {t('config_proxy')}: {colored(proxy or t('config_none'), 'yellow')}")
-    print(f"  • {t('config_browser')}: {colored(browser or t('config_none'), 'yellow')}")
+        row = _print_row(f"    {desc}", row, cols)
+    row = _print_row("-" * 68, row, cols)
+    row = _print_row(f"  • {t('config_output_path')}: {colored(output_path or 'N/A', 'yellow')}", row, cols)
+    row = _print_row(f"  • {t('config_proxy')}: {colored(proxy or t('config_none'), 'yellow')}", row, cols)
+    row = _print_row(f"  • {t('config_browser')}: {colored(browser or t('config_none'), 'yellow')}", row, cols)
     audio_line = colored(t("keep_audio_on"), "cyan") if keep_audio else t("keep_audio_off")
-    print(f"  • {audio_line}")
-    print("-" * 68)
-    print(colored(f"  {_format_summary_counts(summary)}", "cyan"))
-    print(f"  {t('queue_current_file')}: {_format_active_line(summary.active_task)}")
-    print("-" * 68)
-    print()
+    row = _print_row(f"  • {audio_line}", row, cols)
+    row = _print_row("-" * 68, row, cols)
+    summary_row = row
+    row = _print_row(format_summary_banner(summary, cols, colorize=True), row, cols)
+    active_row = row
+    row = _print_row(format_active_banner(summary, cols), row, cols)
+    row = _print_row("-" * 68, row, cols)
+    row = _print_row("", row, cols)
+    return {"summary_row": summary_row, "active_row": active_row, "end_row": row}
 
 
 def show_sub_header(
     title: str,
     summary: QueueSummary,
     notice: tuple[str, str] | None = None,
-) -> None:
+) -> dict:
+    cols, _ = get_terminal_size()
     clear_screen()
-    print(colored(f"=== {title} ===", "cyan"))
-    print(f"  {_format_summary_counts(summary)}")
-    print(f"  {t('queue_current_file')}: {_format_active_line(summary.active_task)}")
-    print("-" * 68)
+    row = 1
+    row = _print_row(colored(f"=== {title} ===", "cyan"), row, cols)
+    summary_row = row
+    row = _print_row(format_summary_banner(summary, cols, colorize=False), row, cols)
+    active_row = row
+    row = _print_row(format_active_banner(summary, cols), row, cols)
+    row = _print_row("-" * 68, row, cols)
     if notice:
         msg, color = notice
-        print(colored(f"  >> {msg}", color))
-        print("-" * 68)
-    print()
+        row = _print_row(colored(f"  >> {msg}", color), row, cols)
+        row = _print_row("-" * 68, row, cols)
+    row = _print_row("", row, cols)
+    return {"summary_row": summary_row, "active_row": active_row, "end_row": row}
 
 
 def _format_task_detail(task: DownloadTask) -> str:
@@ -157,21 +192,75 @@ def _format_task_detail(task: DownloadTask) -> str:
     return ""
 
 
-def render_queue_table(tasks: list[DownloadTask]) -> None:
+def format_queue_task_lines(pos: int, task: DownloadTask, cols: int) -> tuple[str, str]:
+    """Return fixed 2-row rendering for one queue task clamped to terminal width."""
+    max_cols = max(20, cols - 1)
+    status_key, status_color = _STATUS_META[task.status]
+    status_text = f"[{t(status_key)}]"
+    prefix = f"  #{pos:<2d} {status_text} "
+    kind_label = t(_KIND_KEYS[task.kind])
+    audio_mark = " ♪" if task.keep_audio else ""
+    suffix = f"  ({kind_label}{audio_mark})"
+    name_budget = max(8, max_cols - display_width(prefix) - display_width(suffix))
+    short_name = truncate_display(task.display_name, name_budget)
+    line1 = f"  #{pos:<2d} {colored(status_text, status_color)} {short_name}{suffix}"
+    detail = _format_task_detail(task)
+    line2 = truncate_display(f"      {detail}", max_cols) if detail else ""
+    return line1, line2
+
+
+def render_queue_table(tasks: list[DownloadTask], start_row: int = 1) -> dict:
+    cols, _ = get_terminal_size()
+    row = start_row
     if not tasks:
-        print(colored(f"  {t('queue_empty')}", "yellow"))
-        print()
-        return
+        row = _print_row(colored(f"  {t('queue_empty')}", "yellow"), row, cols)
+        row = _print_row("", row, cols)
+        return {"task_slots": [], "end_row": row}
+    task_slots: list[tuple[int, int, int, int]] = []
     for pos, task in enumerate(tasks, 1):
-        status_key, status_color = _STATUS_META[task.status]
-        badge = colored(f"[{t(status_key)}]", status_color)
-        kind_label = t(_KIND_KEYS[task.kind])
-        audio_mark = " ♪" if task.keep_audio else ""
-        print(f"  #{pos:<2d} {badge} {task.display_name}  ({kind_label}{audio_mark})")
-        detail = _format_task_detail(task)
-        if detail:
-            print(f"      {detail}")
-    print()
+        line1, line2 = format_queue_task_lines(pos, task, cols)
+        row1 = row
+        row = _print_row(line1, row, cols)
+        row2 = row
+        row = _print_row(line2, row, cols)
+        task_slots.append((pos, task.id, row1, row2))
+    row = _print_row("", row, cols)
+    return {"task_slots": task_slots, "end_row": row}
+
+
+def make_header_live_rows(get_summary, layout: dict, colorize_summary: bool):
+    """Build callback returning live summary and active-file banner rows."""
+    def _build(cols: int) -> list[tuple[int, str]]:
+        summary = get_summary()
+        return [
+            (layout["summary_row"], format_summary_banner(summary, cols, colorize=colorize_summary)),
+            (layout["active_row"], format_active_banner(summary, cols)),
+        ]
+    return _build
+
+
+def make_queue_live_rows(get_summary, list_tasks, header_layout: dict, table_layout: dict):
+    """Build callback returning live banner and fixed-slot queue table rows."""
+    slots = table_layout["task_slots"]
+
+    def _build(cols: int) -> list[tuple[int, str]]:
+        summary = get_summary()
+        rows = [
+            (header_layout["summary_row"], format_summary_banner(summary, cols, colorize=False)),
+            (header_layout["active_row"], format_active_banner(summary, cols)),
+        ]
+        if not slots:
+            return rows
+        by_id = {task.id: task for task in list_tasks()}
+        for pos, task_id, row1, row2 in slots:
+            task = by_id.get(task_id)
+            if task is None:
+                rows.extend(((row1, ""), (row2, "")))
+            else:
+                line1, line2 = format_queue_task_lines(pos, task, cols)
+                rows.extend(((row1, line1), (row2, line2)))
+        return rows
+    return _build
 
 
 # ── interactive inputs (empty Enter cancels and returns None) ────────────────

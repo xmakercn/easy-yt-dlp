@@ -360,7 +360,7 @@ class TestDownloadQueueManager(unittest.TestCase):
 class TestI18nUpdaterAndMenu(unittest.TestCase):
     def test_i18n_key_parity_and_updater_modules(self) -> None:
         self.assertEqual(set(ZH.keys()), set(EN.keys()))
-        for mod in ("menu_views.py", "queue_manager.py", "queue_models.py", "queue_runner.py"):
+        for mod in ("live_display.py", "menu_views.py", "queue_manager.py", "queue_models.py", "queue_runner.py"):
             self.assertIn(mod, MODULE_FILES)
 
     def test_two_level_menu_navigation_and_queue_banner(self) -> None:

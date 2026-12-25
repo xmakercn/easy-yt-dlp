@@ -125,7 +125,7 @@ python install.py
 
 ## 📋 Menu Options
 
-On launch, the header displays the active Profile, config summary, and a **live download queue banner** (total tasks, completed count, active/pending/paused/failed counts, plus the active file's progress bar, speed, and ETA). Press Enter to refresh immediately.
+On launch, the header displays the active Profile, config summary, and a **live download queue banner** (total tasks, completed count, active/pending/paused/failed counts, plus the active file's progress bar, speed, and ETA). Progress updates automatically in place in real time without manual refresh.
 
 ### First-Level Menu (Main Menu)
 
@@ -172,7 +172,6 @@ Inside any submenu, enter `0` to return to the previous menu.
 | `3`    | Resume task (task `#` or `all`)                                            |
 | `4`    | Stop task (terminate and reset progress)                                   |
 | `5`    | Delete task (task `#` or `done` to clear completed)                        |
-| `6`    | Refresh queue status (Enter also refreshes)                                |
 | `0`    | Back to previous menu                                                      |
 
 ---

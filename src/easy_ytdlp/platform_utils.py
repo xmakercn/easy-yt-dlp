@@ -8,10 +8,14 @@ from pathlib import Path
 if sys.platform == "win32":
     import ctypes
     try:
-        ctypes.windll.kernel32.SetConsoleMode(
-            ctypes.windll.kernel32.GetStdHandle(-11), 7
-        )
-        ctypes.windll.kernel32.SetConsoleOutputCP(65001)
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.GetStdHandle(-11)
+        mode = ctypes.c_uint32()
+        if kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+            kernel32.SetConsoleMode(handle, mode.value | 0x0004)
+        else:
+            kernel32.SetConsoleMode(handle, 7)
+        kernel32.SetConsoleOutputCP(65001)
     except Exception:
         pass
     if hasattr(sys.stdout, "reconfigure"):

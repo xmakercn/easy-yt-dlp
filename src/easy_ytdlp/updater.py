@@ -24,6 +24,7 @@ MODULE_FILES = [
     "i18n.py",
     "i18n_en_US.py",
     "i18n_zh_CN.py",
+    "live_display.py",
     "menu.py",
     "menu_views.py",
     "platform_utils.py",

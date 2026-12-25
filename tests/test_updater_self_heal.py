@@ -99,12 +99,7 @@ class TestUpdaterSelfHeal(unittest.TestCase):
             self.assertIn('1.2.0', (pkg_dir / "__init__.py").read_text(encoding="utf-8"))
 
     def test_ensure_modules_complete_repairs_v103_partial_upgrade(self) -> None:
-        expected_missing = [
-            "menu_views.py",
-            "queue_manager.py",
-            "queue_models.py",
-            "queue_runner.py",
-        ]
+        expected_missing = [f for f in updater.MODULE_FILES if f not in LEGACY_V103_FILES]
         remote_files = {name: f"# {name}\n".encode("utf-8") for name in expected_missing}
         opener = _FakeOpener(remote_files)
         with tempfile.TemporaryDirectory() as tmp:
