@@ -153,4 +153,8 @@ translations = {
     "queue_deleted": "已删除「{name}」。",
     "queue_cleared_completed": "已清理 {count} 个已完成任务。",
     "queue_none_completed": "没有已完成的任务可清理。",
+    "updater_repairing_modules": "检测到缺少 {count} 个新版本模块，正在自动补全下载...",
+    "updater_repair_complete": "缺失模块已自动补全，正在启动...",
+    "updater_repair_failed": "自动补全缺失模块失败，请检查网络/代理或重新运行 install.py！",
+    "startup_failed": "启动失败：{error}",
 }

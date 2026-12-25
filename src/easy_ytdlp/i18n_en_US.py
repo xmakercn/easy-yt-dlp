@@ -153,4 +153,8 @@ translations = {
     "queue_deleted": "Deleted \"{name}\".",
     "queue_cleared_completed": "Cleared {count} completed task(s).",
     "queue_none_completed": "No completed tasks to clear.",
+    "updater_repairing_modules": "Detected {count} missing module(s) from the new version, auto-downloading...",
+    "updater_repair_complete": "Missing modules downloaded, starting...",
+    "updater_repair_failed": "Failed to download missing modules. Check network/proxy or re-run install.py!",
+    "startup_failed": "Startup failed: {error}",
 }
