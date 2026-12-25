@@ -19,7 +19,10 @@
 
 ## ✨ Features
 
-- **Zero Command-Line** — Interactive menu-driven, paste URL and download, no parameters to memorize
+- **Zero Command-Line** — Interactive two-level menu-driven UI, paste URL and download, no parameters to memorize
+- **Background Download Queue** — Downloads auto-enqueue; inspect, reorder (top/up/down/preempt head), pause/resume, stop, delete, and clear completed tasks anytime
+- **Pre-download Title Recognition** — Non-head tasks automatically resolve video/playlist titles in metadata-only mode and pause in queue until their turn
+- **Live Progress Banner** — Displays total tasks, completed count, and active file progress bar, speed, and ETA right above the main menu
 - **Profile System** — Different download scenarios with different configs, 1080P video, audio-only, 4K, Bilibili... one-click switch, no interference
 - **Hierarchical Configuration** — Base config manages common parameters, Profile config focuses on format selection, child configs can override base config
 - **Smart Format Selection** — Built-in format priority strategy, auto-select best quality, auto-merge video + audio streams
@@ -122,21 +125,55 @@ python install.py
 
 ## 📋 Menu Options
 
-After launch, current Profile info is displayed, then main menu:
+On launch, the header displays the active Profile, config summary, and a **live download queue banner** (total tasks, completed count, active/pending/paused/failed counts, plus the active file's progress bar, speed, and ETA). Press Enter to refresh immediately.
+
+### First-Level Menu (Main Menu)
+
+| Option | Function   |
+| ------ | ---------- |
+| `1`    | Download   |
+| `2`    | Settings   |
+| `3`    | View Queue |
+| `4`    | Exit       |
+
+Inside any submenu, enter `0` to return to the previous menu.
+
+### Download Menu (`[1] Download`)
+
+| Option | Function                                           |
+| ------ | -------------------------------------------------- |
+| `1`    | Download single video                              |
+| `2`    | Download entire playlist                           |
+| `3`    | Download playlist range (start-end index)          |
+| `4`    | Download specific playlist items (e.g., `1,3:5,7`) |
+| `0`    | Back to previous menu                              |
+
+> **Notes**:
+> - Every download task is added to the background queue automatically: the head task starts downloading immediately, while subsequent tasks run a metadata-only "pre-download" to resolve their video/playlist title and then pause in queue until their turn.
+> - Options `[2]`-`[4]` (playlist downloads: entire playlist / range / specific items) automatically create a folder named after the **playlist title** in the save directory, and all files from that playlist are downloaded into it. This is done via a temporary command-line argument: it only affects the current playlist URL, does not affect downloads of other URLs (e.g. option `[1]`), and is never written to any config file.
+
+### Settings Menu (`[2] Settings`)
 
 | Option | Function                                                 |
 | ------ | -------------------------------------------------------- |
-| `1`    | Download single video                                    |
-| `2`    | Download entire playlist                                 |
-| `3`    | Download playlist range (start-end index)                |
-| `4`    | Download specific playlist items (e.g., `1,3:5,7`)       |
-| `5`    | Toggle keep audio (when enabled, m4a audio file is kept) |
-| `6`    | Switch Profile                                           |
-| `7`    | Change video save path                                   |
-| `8`    | Update yt-dlp to latest version                          |
-| `9`    | Exit                                                     |
+| `1`    | Toggle keep audio (when enabled, m4a audio file is kept) |
+| `2`    | Switch Profile                                           |
+| `3`    | Change video save path                                   |
+| `4`    | Update yt-dlp to latest stable version                   |
+| `5`    | Update Easy yt-dlp itself to latest version              |
+| `0`    | Back to previous menu                                    |
 
-> **Note**: Options `[2]`-`[4]` (playlist downloads: entire playlist / range / specific items) automatically create a folder named after the **playlist title** in the save directory, and all files from that playlist are downloaded into it. This is done via a temporary command-line argument: it only affects the current playlist URL, does not affect downloads of other URLs (e.g. option `[1]`), and is never written to any config file.
+### Queue Menu (`[3] View Queue`)
+
+| Option | Function                                                                   |
+| ------ | -------------------------------------------------------------------------- |
+| `1`    | Reorder task (target position / `u` up / `d` down / `t` top, can preempt) |
+| `2`    | Pause task (task `#` or `all`)                                             |
+| `3`    | Resume task (task `#` or `all`)                                            |
+| `4`    | Stop task (terminate and reset progress)                                   |
+| `5`    | Delete task (task `#` or `done` to clear completed)                        |
+| `6`    | Refresh queue status (Enter also refreshes)                                |
+| `0`    | Back to previous menu                                                      |
 
 ---
 
@@ -185,7 +222,7 @@ echo '--extract-audio' >> ~/.easy-ytdlp/profiles/audio-only/yt-dlp.conf
 echo '--audio-format mp3' >> ~/.easy-ytdlp/profiles/audio-only/yt-dlp.conf
 ```
 
-Then launch the tool and select `[6] Switch Profile`.
+Then launch the tool and go to `[2] Settings` → `[2] Switch Profile`.
 
 **Note**: Profile config overrides base config. If you need different proxy, browser, or other parameters for a specific Profile, you can specify any configuration in Profile's yt-dlp.conf (except playlist-related parameters, which are managed by the tool automatically).
 
@@ -196,15 +233,15 @@ Then launch the tool and select `[6] Switch Profile`.
 | Config Item  | Value                                                                   |
 | ------------ | ----------------------------------------------------------------------- |
 | Video Format | `b[ext=mp4][height=1080]/bv[ext=mp4][height=1080]+ba[ext=m4a]/bv*+ba/b` |
-| Keep Audio   | No (can be temporarily enabled via option `[5]`)                        |
+| Keep Audio   | No (can be temporarily enabled via `[2] Settings` → `[1] Toggle keep audio`) |
 
 **Common Config** (shared by all Profiles, stored in `config/base.conf`):
 
-| Config Item    | Value                                                        |
-| -------------- | ------------------------------------------------------------ |
-| Browser Cookie | Selected during installation (default Firefox)               |
-| Proxy          | Selected during installation (default none)                  |
-| Playlist       | Disabled for single URL by default (options 2-4 auto-enable) |
+| Config Item    | Value                                                                      |
+| -------------- | -------------------------------------------------------------------------- |
+| Browser Cookie | Selected during installation (default Firefox)                             |
+| Proxy          | Selected during installation (default none)                                |
+| Playlist       | Disabled for single URL by default (Download menu options 2-4 auto-enable) |
 | Output Path    | Specified during installation (default ~/Downloads)          |
 
 ---
@@ -266,18 +303,18 @@ Full parameter list: [yt-dlp official documentation](https://github.com/yt-dlp/y
 
 | Parameter                          | Reason                                 |
 | ---------------------------------- | -------------------------------------- |
-| `--output`                         | Managed by menu option `[7]`; temporarily overridden (not persisted) by options `[2]`-`[4]` to the "save dir/playlist title/" subfolder for playlist downloads |
+| `--output`                         | Managed by `[2] Settings` → `[3] Change video save path`; temporarily overridden (not persisted) by Download menu `[2]`-`[4]` to the "save dir/playlist title/" subfolder for playlist downloads |
 | `--ffmpeg-location`                | Auto-configured by installation script |
-| `--no-playlist` / `--yes-playlist` | Auto-controlled by menu options 1-4    |
-| `--playlist-items`                 | Auto-passed by menu options 3/4        |
-| `--extract-audio` / `--keep-video` | Controlled by menu option `[5]`        |
+| `--no-playlist` / `--yes-playlist` | Auto-controlled by Download menu `[1]`-`[4]` |
+| `--playlist-items`                 | Auto-passed by Download menu `[3]`/`[4]` |
+| `--extract-audio` / `--keep-video` | Controlled by `[2] Settings` → `[1] Toggle keep audio` |
 
 ---
 
 ## 🔄 Update yt-dlp
 
 ```bash
-# Method 1: Menu option [8] (recommended)
+# Method 1: [2] Settings → [4] Update yt-dlp (recommended)
 easy-ytdlp
 
 # Method 2: Direct pip
@@ -287,6 +324,13 @@ pip install -U "yt-dlp[default,curl-cffi]"
 ---
 
 ## 📅 What's New
+
+### v1.1.0 · 2026-12-25
+
+- 🧵 **Background Download Queue**: Tasks auto-enqueue; inspect, reorder (target index/`u`/`d`/`t` top, preempts active head while keeping partial progress), pause/resume (single or `all`), stop (reset progress), delete, and `done` clear completed tasks anytime
+- 🏷️ **Pre-download Title Recognition**: Non-head tasks automatically resolve video/playlist titles via metadata-only `--skip-download` probing and pause in queue until their turn
+- 🧭 **Two-Level Menu & Live Status Banner**: Main menu streamlined to 4 items (`Download`, `Settings`, `View Queue`, `Exit`) with `0` back navigation in all submenus, plus total/completed counts and active file progress bar/speed/ETA above the main menu
+- 📖 **Full Changelog**: See [`docs/version-log.md`](docs/version-log.md)
 
 ### v1.0.3 · 2026-10-28
 
